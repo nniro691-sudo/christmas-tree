@@ -11,9 +11,12 @@ const weather = $('#weather')
 const ctx = weather.getContext('2d')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const camera = $('#camera')
+const video = $('#cameraFeed')
+const previewToggle = $('#previewToggle')
 const preview = $('#preview')
 const feedback = $('#preview span')
 const skeleton = $('#preview canvas').getContext('2d')
+skeleton.scale(2, 2)
 const music = createMusic()
 const fireworks = createFireworks()
 let width, height, snowflakes, tree, noticeTimer, lastAction, resetHint
@@ -138,8 +141,17 @@ if (!document.fullscreenEnabled) screen.hidden = true
 // changing its shape. A new pose or a deliberate pause releases the wave.
 let prev, pose, poseStart, turned, wave, fired, waveTimer, lastMove, state = 'off'
 const bones = [[0,1,2,3,4], [0,5,6,7,8], [5,9,10,11,12], [9,13,14,15,16], [13,17,18,19,20], [17,0]]
-function drawHand(points) {
+function setPreview(show) {
+  preview.hidden = !show
+  toggleLabel(previewToggle, show, show ? '隐藏摄像头预览' : '显示摄像头预览')
+  if (!show) skeleton.clearRect(0, 0, 240, 180)
+}
+previewToggle.onclick = () => setPreview(state === 'ready' && preview.hidden)
+
+function drawPreview(points) {
+  if (preview.hidden) return
   skeleton.clearRect(0, 0, 240, 180)
+  skeleton.drawImage(video, 0, 0, 240, 180)
   if (!points.length) return
   skeleton.strokeStyle = '#ffe3a3'
   skeleton.fillStyle = '#fff5d7'
@@ -162,7 +174,7 @@ function drawHand(points) {
 
 function onFrame({ gesture, x, y, landmarks }) {
   if (!tree) return
-  drawHand(landmarks)
+  drawPreview(landmarks)
   const now = performance.now()
   if (gesture !== pose) {
     poseStart = now
@@ -242,16 +254,19 @@ function onState(next, message) {
   clearTimeout(waveTimer)
   if (wave) tree?.rotate(0)
   prev = pose = wave = null
-  drawHand([])
+  setPreview(false)
+  previewToggle.hidden = next !== 'ready'
   const pending = next === 'loading' || next === 'preparing'
   touchGuide(!hasCameraAPI || next === 'error')
-  feedback.textContent = next === 'preparing' ? '正在加载手势识别…' : '请举起一只手'
+  feedback.textContent = '请举起一只手'
   camera.setAttribute('aria-pressed', pending || next === 'ready')
   camera.querySelector('span').textContent = next === 'ready' ? '关闭手势' : pending ? '取消开启' : '开启手势'
-  preview.hidden = next !== 'ready' && next !== 'preparing'
-  notify(next === 'error' ? message + '，可用触屏手势或点击下方按钮' : next === 'loading' ? '正在开启摄像头，画面仅在本机处理' : '')
+  if (next === 'error') notify(message + '，可用触屏手势或点击下方按钮')
+  else if (next === 'loading') notify('正在开启摄像头，画面仅在本机处理')
+  else if (next === 'preparing') notify('正在加载手势识别…')
+  else notify('')
 }
-const tracker = createHandTracker({ video: $('video'), onFrame, onState })
+const tracker = createHandTracker({ video, onFrame, onState })
 camera.onclick = () => {
   if (!hasCameraAPI) {
     notify('当前浏览器无法使用摄像头。双指张合、轻点或单指横滑即可互动。')

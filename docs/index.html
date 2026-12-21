@@ -15,8 +15,8 @@
   <title>手势圣诞树 · Merry Christmas</title>
   <link rel="icon" href="./star.svg" type="image/svg+xml">
   <link rel="preload" href="./art/scene.webp" as="image">
-  <script type="module" crossorigin src="./assets/index-DYvUKJWS.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DW1aqbvN.css">
+  <script type="module" crossorigin src="./assets/index-DaSbJUyw.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CntXt1T0.css">
 </head>
 <body>
   <main>
@@ -29,6 +29,9 @@
         <svg class="touch-icon" viewBox="0 0 28 24"><path d="M11.5 9.6V5.3a2 2 0 1 1 4 0v5.3m-4-1v4l-2.9-2.4c-2.2-1.7-4.8.6-2.9 2.8l5.8 7.2h9.9c1.2-1.7 2.2-4.4 2.2-6.5v-3.1a2 2 0 0 0-3.9-.5v-1.1c0-2.3-4.2-2.4-4.2.2M8.3 6a5.3 5.3 0 1 1 10.6 0"/></svg>
         <span>开启手势</span>
       </button>
+      <button class="circle" id="previewToggle" aria-label="显示摄像头预览" title="显示摄像头预览" aria-controls="preview" aria-pressed="false" hidden>
+        <svg viewBox="0 0 26 26" aria-hidden="true"><path d="M1.5 13Q13-3 24.5 13 13 29 1.5 13Z"/><circle cx="13" cy="13" r="3.7"/><path class="slash" d="M4 4l18 18"/></svg>
+      </button>
       <button class="circle" id="music" aria-label="播放音乐" title="播放音乐" aria-pressed="false">
         <svg viewBox="0 0 26 26"><path d="M8.5 19.4V6l13.2-3v13.7M8.5 9l13.2-3"/><ellipse cx="5.4" cy="20" rx="3.1" ry="2.4" transform="rotate(-18 5.4 20)"/><ellipse cx="18.6" cy="17" rx="3.1" ry="2.4" transform="rotate(-18 18.6 17)"/></svg>
       </button>
@@ -36,9 +39,9 @@
         <svg viewBox="0 0 26 26"><path class="expand" d="M3 9V3h6M17 3h6v6M23 17v6h-6M9 23H3v-6M3 3l6 6m14-6-6 6m6 14-6-6M3 23l6-6"/><path class="contract" d="M9 3v6H3M17 3v6h6M17 23v-6h6M9 23v-6H3M3 3l6 6m14-6-6 6m6 14-6-6M3 23l6-6"/></svg>
       </button>
     </nav>
-    <aside id="preview" hidden>
-      <video autoplay muted playsinline webkit-playsinline aria-label="本机摄像头预览"></video>
-      <canvas width="240" height="180" aria-hidden="true"></canvas>
+    <video id="cameraFeed" autoplay muted playsinline webkit-playsinline aria-hidden="true" tabindex="-1"></video>
+    <aside id="preview" aria-label="本机摄像头预览" hidden>
+      <canvas width="480" height="360" aria-hidden="true"></canvas>
       <span>请举起一只手</span>
     </aside>
     <div id="notice" role="status"></div>
