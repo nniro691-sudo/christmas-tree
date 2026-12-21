@@ -202,7 +202,7 @@ button[hidden] { display: none; }
 }
 
 @media (min-aspect-ratio: 21/10) {
-  main { background-size: 100% 116%; background-position: center 79%; }
+  main { background-size: 100% 110%; background-position: center 74%; }
 }
 @media (pointer: coarse) and (min-width: 900px) and (orientation: landscape) {
   :root { --action: clamp(46px, 4.2vw, 68px); }
@@ -212,3 +212,9 @@ button[hidden] { display: none; }
   :root { --action: 33px; }
   h1 { width: 36vw; }
 }
+
+@media (min-aspect-ratio: 21/10) {
+  :root { --action: clamp(36px, min(3.03vw, calc(8.4 * var(--vh))), 64px); }
+}
+#camera .touch-icon, #camera.touch-only .camera-icon { display: none; }
+#camera.touch-only .touch-icon { display: block; }

@@ -230,6 +230,13 @@ function touchGuide(active) {
   for (const label of labels) label.text.nodeValue = active ? label.touch : label.camera
 }
 touchGuide(!hasCameraAPI)
+if (!hasCameraAPI) {
+  camera.classList.add('touch-only')
+  camera.querySelector('span').textContent = '触屏玩法'
+  camera.title = '查看触屏玩法'
+  camera.removeAttribute('aria-pressed')
+}
+
 function onState(next, message) {
   state = next
   clearTimeout(waveTimer)
@@ -246,6 +253,10 @@ function onState(next, message) {
 }
 const tracker = createHandTracker({ video: $('video'), onFrame, onState })
 camera.onclick = () => {
+  if (!hasCameraAPI) {
+    notify('当前浏览器无法使用摄像头。双指张合、轻点或单指横滑即可互动。')
+    return
+  }
   if (state === 'ready' || state === 'loading' || state === 'preparing') tracker.stop()
   else tracker.start()
 }
