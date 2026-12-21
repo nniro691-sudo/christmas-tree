@@ -112,6 +112,13 @@ nav button {
   border: 1.3px solid #bddbffc9;
   color: white;
   font-size: clamp(15px, 1.2vw, 24px);
+  transition: opacity .25s ease;
+}
+.dock.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .4s ease, visibility 0s .4s;
 }
 .dock button {
   position: relative;

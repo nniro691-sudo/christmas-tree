@@ -7,6 +7,7 @@ import { bindTreeInput } from './touch.js'
 const $ = selector => document.querySelector(selector)
 const stage = $('main')
 const canvas = $('#tree')
+const dock = $('.dock')
 const weather = $('#weather')
 const ctx = weather.getContext('2d')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -34,7 +35,7 @@ function resize() {
   weather.width = Math.round(width * ratio)
   weather.height = Math.round(height * ratio)
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-  tree.layout(width, height, ratio, $('.dock').getBoundingClientRect().top)
+  tree.layout(width, height, ratio, dock.getBoundingClientRect().top)
   snowflakes = Array.from({ length: Math.min(265, width * height / 6300) }, () => ({
     x: Math.random() * width, y: Math.random() * height,
     size: (1.6 + Math.random() ** 5 * 15) * Math.min(1, height / 710),
@@ -93,7 +94,25 @@ function perform(action, x, y) {
   }
 }
 
-$('.dock').addEventListener('click', event => {
+let dockTimer
+function showDock() {
+  clearTimeout(dockTimer)
+  dock.classList.remove('is-hidden')
+  dockTimer = setTimeout(() => {
+    // Keep keyboard focus visible until the next Tab or click.
+    if (window.CSS?.supports('selector(:focus-visible)') && dock.querySelector(':focus-visible')) return
+    dock.classList.add('is-hidden')
+  }, 5000)
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Tab') showDock()
+})
+
+stage.addEventListener('click', event => {
+  // The canvas handles taps separately so dragging and pinching stay immersive.
+  if (event.target === canvas) return
+  showDock()
   const action = event.target.closest('button')?.dataset.action
   if (action) perform(action)
 })
@@ -102,6 +121,13 @@ bindTreeInput(canvas, {
   getTree: () => tree,
   reduced,
   perform,
+  onTap(x, y) {
+    const wasHidden = dock.classList.contains('is-hidden')
+    showDock()
+    if (wasHidden) return
+    if (tree.touchesTree(x, y)) perform(tree.scattered ? 'gather' : 'scatter')
+    else perform('firework', x, y)
+  },
   onDragStart() {
     highlight('spin')
     music.chime('spin')
@@ -258,6 +284,7 @@ function onState(next, message) {
   previewToggle.hidden = next !== 'ready'
   const pending = next === 'loading' || next === 'preparing'
   touchGuide(!hasCameraAPI || next === 'error')
+  if (next === 'ready' || next === 'error') showDock()
   feedback.textContent = '请举起一只手'
   camera.setAttribute('aria-pressed', pending || next === 'ready')
   camera.querySelector('span').textContent = next === 'ready' ? '关闭手势' : pending ? '取消开启' : '开启手势'
@@ -282,6 +309,7 @@ document.addEventListener('visibilitychange', () => {
 createTree(canvas).then(result => {
   tree = result
   resize()
+  showDock()
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage)
   else window.addEventListener('resize', resize)
   requestAnimationFrame(frame)

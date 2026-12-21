@@ -1,6 +1,6 @@
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 
-export function bindTreeInput(canvas, { getTree, reduced, perform, onDragStart }) {
+export function bindTreeInput(canvas, { getTree, reduced, perform, onTap, onDragStart }) {
   const points = new Map()
   let pair, dragging, started, tap
 
@@ -77,10 +77,7 @@ export function bindTreeInput(canvas, { getTree, reduced, perform, onDragStart }
     } else if (dragging) {
       const speed = time - p.time < 80 && !reduced.matches ? p.speed : 0
       tree.rotate(Math.max(-2, Math.min(2, speed * 112)))
-    } else if (tap) {
-      if (tree.touchesTree(x, y)) perform(tree.scattered ? 'gather' : 'scatter')
-      else perform('firework', x, y)
-    }
+    } else if (tap) onTap(x, y)
     dragging = false
     pair = null
   }
@@ -89,6 +86,11 @@ export function bindTreeInput(canvas, { getTree, reduced, perform, onDragStart }
   window.addEventListener('pagehide', reset)
   document.addEventListener('visibilitychange', reset)
   if (window.PointerEvent) {
+    // A tap is handled on pointerup. Suppress the emulated click that can
+    // otherwise land on a newly revealed button under the same finger.
+    canvas.addEventListener('touchend', e => {
+      if (e.cancelable) e.preventDefault()
+    }, { passive: false })
     canvas.addEventListener('pointerdown', e => {
       if (e.button || (!e.isPrimary && !points.size)) return
       canvas.setPointerCapture?.(e.pointerId)
