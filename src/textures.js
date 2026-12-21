@@ -40,7 +40,8 @@ function flare(ctx, count, strength) {
 export async function makeTextures() {
   const [pine, gifts, bow, ruby, gold] = await Promise.all(['bough', 'gifts', 'bow', 'ruby', 'gold'].map(async name => {
     const image = new Image()
-    image.src = await assetURL(import.meta.env.BASE_URL + 'art/' + name + '.webp')
+    const version = name === 'gifts' && import.meta.env.MODE !== 'offline' ? '?v=2' : ''
+    image.src = await assetURL(import.meta.env.BASE_URL + 'art/' + name + '.webp' + version)
     await image.decode()
     return image
   }))

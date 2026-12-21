@@ -232,15 +232,18 @@ export async function createTree(canvas) {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.setTransform(scale * ratio, 0, 0, scale * ratio, width * .5 * ratio, (base - 760 * scale) * ratio)
-    const floor = ctx.createRadialGradient(0, 0, 0, 0, 0, 366)
-    floor.addColorStop(0, '#2a130bf2')
-    floor.addColorStop(.72, '#50260fb8')
-    floor.addColorStop(1, '#8e471000')
+    // Keep the bases in the snow and the bows in proportion on narrow screens.
+    const giftWidth = 507 * Math.sqrt(narrow)
+    const giftHeight = giftWidth * textures.gifts.naturalHeight / textures.gifts.naturalWidth
+    const floor = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+    floor.addColorStop(0, '#332340a0')
+    floor.addColorStop(.56, '#48303978')
+    floor.addColorStop(1, '#54405c00')
     ctx.save()
-    ctx.translate(0, 734)
-    ctx.scale(narrow * 1.12, .105)
+    ctx.translate(0, 744)
+    ctx.scale(giftWidth * .64, 32)
     ctx.fillStyle = floor
-    ctx.fillRect(-366, -366, 732, 732)
+    ctx.fillRect(-1, -1, 2, 2)
     ctx.restore()
 
     if (spread < .72) drawBranches(angle, Math.abs(turn - goal) > .01 || spread > 0)
@@ -324,7 +327,16 @@ export async function createTree(canvas) {
       image(ctx, textures.light, x, y, d * (.78 + .22 * cos(time * 3 + i)))
     }
     ctx.globalCompositeOperation = 'source-over'
-    image(ctx, textures.gifts, 0, 696, 650 * narrow, 159)
+    image(ctx, textures.gifts, 0, 772 - giftHeight / 2, giftWidth, giftHeight)
+    // These glints follow the tiny light strand winding through the parcels.
+    ctx.globalCompositeOperation = 'lighter'
+    for (const [i, x] of [-.47, -.235, -.108, .026, .18, .29].entries()) {
+      const pulse = .5 + .5 * cos(time * 2.5 + i * 2.1)
+      const y = 772 - giftHeight * [.29, .17, .18, .27, .17, .12][i]
+      image(ctx, textures.halo, x * giftWidth, y, (32 + 46 * pulse) * compact)
+      image(ctx, textures.light, x * giftWidth, y, (9 + 10 * pulse) * compact)
+    }
+    ctx.globalCompositeOperation = 'source-over'
     star(ctx, textures, 67 + 274 * t, time, angle, t)
     if (old !== 0 && spread === 0) bloom = 1
   }
