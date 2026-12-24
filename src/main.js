@@ -22,10 +22,10 @@ const music = createMusic()
 const fireworks = createFireworks()
 let width, height, snowflakes, tree, noticeTimer, lastAction, resetHint
 
-function notify(text) {
+function notify(text, duration = 4600) {
   clearTimeout(noticeTimer)
   $('#notice').textContent = text
-  if (text) noticeTimer = setTimeout(() => notify(''), 4600)
+  if (text && duration) noticeTimer = setTimeout(() => notify(''), duration)
 }
 
 function resize() {
@@ -166,10 +166,12 @@ if (!document.fullscreenEnabled) screen.hidden = true
 // A stationary palm opens the tree. A moving palm rotates it without
 // changing its shape. A new pose or a deliberate pause releases the wave.
 let prev, pose, poseStart, turned, wave, fired, waveTimer, lastMove, state = 'off'
+let handHintTimer, tracked = false
 const bones = [[0,1,2,3,4], [0,5,6,7,8], [5,9,10,11,12], [9,13,14,15,16], [13,17,18,19,20], [17,0]]
 function setPreview(show) {
   preview.hidden = !show
   toggleLabel(previewToggle, show, show ? '隐藏摄像头预览' : '显示摄像头预览')
+  if (show) notify('')
   if (!show) skeleton.clearRect(0, 0, 240, 180)
 }
 previewToggle.onclick = () => setPreview(state === 'ready' && preview.hidden)
@@ -198,9 +200,27 @@ function drawPreview(points) {
   }
 }
 
+function handStatus(seen) {
+  tracked = seen
+  previewToggle.classList.toggle('tracked', seen)
+  clearTimeout(handHintTimer)
+  if (!seen && state === 'ready') {
+    handHintTimer = setTimeout(() => {
+      if (preview.hidden) notify('还没看到手，请点眼睛图标检查取景', 5500)
+    }, 6500)
+  }
+}
+function confirmGesture(text) {
+  if (preview.hidden) notify(text, 1400)
+}
+
 function onFrame({ gesture, x, y, landmarks }) {
   if (!tree) return
   drawPreview(landmarks)
+  if (tracked !== !!landmarks.length) {
+    handStatus(!!landmarks.length)
+    if (tracked) confirmGesture('已看到手')
+  }
   const now = performance.now()
   if (gesture !== pose) {
     poseStart = now
@@ -209,6 +229,7 @@ function onFrame({ gesture, x, y, landmarks }) {
     turned = 0
   }
   if (gesture === 'none') {
+    if (wave) tree.rotate(0)
     prev = wave = null
     feedback.textContent = '请举起一只手'
     return
@@ -217,27 +238,37 @@ function onFrame({ gesture, x, y, landmarks }) {
   const dy = prev ? y - prev.y : 0
   prev = { x, y }
   if (gesture === 'pinch' || gesture === 'fist') {
+    if (wave) tree.rotate(0)
     wave = false
     if (!fired) {
       if (gesture === 'pinch') {
         const index = landmarks[8]
         perform('firework', (1 - index.x) * width, index.y * height)
-      } else perform('gather')
+        confirmGesture('捏合 · 绽放烟花')
+      } else {
+        perform('gather')
+        confirmGesture('握拳 · 圣树重聚')
+      }
       fired = true
     }
     feedback.textContent = gesture === 'pinch' ? '绽放烟花' : '圣树重聚'
     return
   }
-  if (Math.abs(dx) > .007) lastMove = now
-  if (wave && now - lastMove > 820) {
+  if (Math.abs(dx) > .009) lastMove = now
+  if (wave && now - lastMove > 620) {
     poseStart = now
     wave = false
     fired = false
     turned = 0
   }
+  let rotation = dx
   turned += dx
-  if (Math.abs(turned) > .078 && Math.abs(dx) > Math.abs(dy) * .6) {
-    if (!wave) music.chime('spin')
+  if (Math.abs(turned) > .048 && Math.abs(dx) > Math.abs(dy) * .55) {
+    if (!wave) {
+      music.chime('spin')
+      confirmGesture('挥手 · 旋转圣树')
+      rotation = turned
+    }
     wave = true
     lastMove = now
     turned = 0
@@ -245,12 +276,13 @@ function onFrame({ gesture, x, y, landmarks }) {
   }
   if (wave) {
     feedback.textContent = '旋转圣树'
-    if (Math.abs(dx) > .003) tree.rotate(dx * 8.2, true)
+    if (Math.abs(rotation) > .003) tree.rotate(rotation * 10, true)
     clearTimeout(waveTimer)
     waveTimer = setTimeout(() => tree.rotate(0), 180)
   } else if (gesture === 'open') {
-    if (now - poseStart > 480 && !fired) {
+    if (now - poseStart > 350 && !fired) {
       perform('scatter')
+      confirmGesture('张掌 · 星光散开')
       fired = true
     }
     feedback.textContent = fired ? '星光散开' : '保持张掌'
@@ -280,20 +312,27 @@ function onState(next, message) {
   clearTimeout(waveTimer)
   if (wave) tree?.rotate(0)
   prev = pose = wave = null
+  handStatus(false)
   setPreview(false)
   previewToggle.hidden = next !== 'ready'
   const pending = next === 'loading' || next === 'preparing'
-  touchGuide(!hasCameraAPI || next === 'error')
+  touchGuide(pending || next === 'error')
   if (next === 'ready' || next === 'error') showDock()
   feedback.textContent = '请举起一只手'
   camera.setAttribute('aria-pressed', pending || next === 'ready')
   camera.querySelector('span').textContent = next === 'ready' ? '关闭手势' : pending ? '取消开启' : '开启手势'
-  if (next === 'error') notify(message + '，可用触屏手势或点击下方按钮')
-  else if (next === 'loading') notify('正在开启摄像头，画面仅在本机处理')
-  else if (next === 'preparing') notify('正在加载手势识别…')
+  if (next === 'error') notify(message + '。可用触屏手势或底部按钮', 8000)
+  else if (next === 'loading') notify('正在开启摄像头，画面仅在本机处理', 0)
+  else if (next === 'preparing') notify('正在加载手势识别，可先触屏互动', 0)
+  else if (next === 'ready') notify('识别已就绪，请在镜头前张开手掌', 4800)
   else notify('')
 }
-const tracker = createHandTracker({ video, onFrame, onState })
+const tracker = createHandTracker({
+  video, onFrame, onState,
+  onProgress(percent) {
+    notify(percent < 100 ? `正在加载手势识别 ${percent}% · 可先触屏互动` : '正在启动手势识别…', 0)
+  },
+})
 camera.onclick = () => {
   if (!hasCameraAPI) {
     notify('当前浏览器无法使用摄像头。双指张合、轻点或单指横滑即可互动。')

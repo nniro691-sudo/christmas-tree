@@ -81,6 +81,18 @@ nav button {
 .circle svg { width: 48%; }
 .circle[aria-pressed=true] { color: #172039; background: var(--gold); }
 #previewToggle[aria-pressed=false] .slash { display: none; }
+#previewToggle { position: relative; }
+#previewToggle.tracked::after {
+  content: "";
+  position: absolute;
+  top: 1%;
+  right: 1%;
+  width: 21%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #86ffc5;
+  box-shadow: 0 0 0 2px #082a36, 0 0 9px #6fffca;
+}
 #screen[aria-pressed=false] .contract, #screen[aria-pressed=true] .expand { display: none; }
 #camera {
   gap: .52em;
