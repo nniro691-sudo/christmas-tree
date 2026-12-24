@@ -316,21 +316,27 @@ function onState(next, message) {
   setPreview(false)
   previewToggle.hidden = next !== 'ready'
   const pending = next === 'loading' || next === 'preparing'
-  touchGuide(pending || next === 'error')
+  touchGuide(pending || next === 'error' || next === 'motion')
   if (next === 'ready' || next === 'error') showDock()
   feedback.textContent = '请举起一只手'
   camera.setAttribute('aria-pressed', pending || next === 'ready')
-  camera.querySelector('span').textContent = next === 'ready' ? '关闭手势' : pending ? '取消开启' : '开启手势'
+  camera.querySelector('span').textContent = next === 'ready' || next === 'motion' ? '关闭手势' : pending ? '取消开启' : '开启手势'
   if (next === 'error') notify(message + '。可用触屏手势或底部按钮', 8000)
   else if (next === 'loading') notify('正在开启摄像头，画面仅在本机处理', 0)
-  else if (next === 'preparing') notify('正在加载手势识别，可先触屏互动', 0)
+  else if (next === 'preparing') notify('可先挥手旋转 · 正在加载完整手势', 0)
+  else if (next === 'motion') notify(message, 8000)
   else if (next === 'ready') notify('识别已就绪，请在镜头前张开手掌', 4800)
   else notify('')
 }
 const tracker = createHandTracker({
   video, onFrame, onState,
+  onWave(dx) {
+    if (!tree) return
+    tree.rotate(dx * 9)
+    highlight('spin')
+  },
   onProgress(percent) {
-    notify(percent < 100 ? `正在加载手势识别 ${percent}% · 可先触屏互动` : '正在启动手势识别…', 0)
+    notify(percent < 100 ? `可先挥手旋转 · 正在加载完整手势 ${percent}%` : '正在启动手势识别…', 0)
   },
 })
 camera.onclick = () => {
@@ -338,7 +344,7 @@ camera.onclick = () => {
     notify('当前浏览器无法使用摄像头。双指张合、轻点或单指横滑即可互动。')
     return
   }
-  if (state === 'ready' || state === 'loading' || state === 'preparing') tracker.stop()
+  if (state === 'ready' || state === 'loading' || state === 'preparing' || state === 'motion') tracker.stop()
   else tracker.start()
 }
 document.addEventListener('visibilitychange', () => {

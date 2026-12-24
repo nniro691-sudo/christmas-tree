@@ -1,4 +1,5 @@
 import { loadDetector } from './hand-engine.js'
+import { createWaveReader } from './wave.js'
 
 // Compare 3D distances in units of palm length, independent of camera
 // distance, screen aspect ratio, hand orientation and handedness.
@@ -60,7 +61,7 @@ const cameraErrors = {
   NotReadableError: '摄像头正在使用中，请稍后重试',
 }
 
-export function createHandTracker({ video, onFrame, onState, onProgress }) {
+export function createHandTracker({ video, onFrame, onState, onProgress, onWave }) {
   let session
 
   function stop() {
@@ -96,11 +97,8 @@ export function createHandTracker({ video, onFrame, onState, onProgress }) {
 
     if (!window.isSecureContext) return fail('请使用 HTTPS 或 localhost 打开页面')
     if (!navigator.mediaDevices?.getUserMedia) return fail('此浏览器不支持摄像头')
-    if (!window.WebAssembly) return fail('浏览器不支持 WebAssembly，无法隔空识别')
     const glCanvas = document.createElement('canvas')
-    if (!(glCanvas.getContext('webgl2') || glCanvas.getContext('webgl'))) {
-      return fail('浏览器未启用 WebGL，无法隔空识别')
-    }
+    const fullTracking = window.WebAssembly && (glCanvas.getContext('webgl2') || glCanvas.getContext('webgl'))
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -125,6 +123,31 @@ export function createHandTracker({ video, onFrame, onState, onProgress }) {
 
     if (session !== current) return
     clearTimeout(current.timeout)
+    // Give the camera an immediate use even on a cold, slow connection.
+    const readWave = createWaveReader()
+    let sampled = -Infinity, lastVideo = performance.now()
+    function hasFrame(now) {
+      if (video.readyState >= 2 && video.videoWidth && !video.paused && !current.stream.getVideoTracks()[0].muted) {
+        lastVideo = now
+        return true
+      }
+      if (now - lastVideo > 8000) fail('摄像头没有传回画面，请重新开启')
+      return false
+    }
+    function watchMotion(now) {
+      if (session !== current || current.detector) return
+      current.frame = requestAnimationFrame(watchMotion)
+      if (now - sampled < 75 || !hasFrame(now)) return
+      sampled = now
+      try {
+        const dx = readWave(video)
+        if (dx) onWave(dx)
+      } catch {
+        fail('无法读取摄像头画面，请重新开启')
+      }
+    }
+    current.frame = requestAnimationFrame(watchMotion)
+    if (!fullTracking) return onState('motion', '浏览器仅支持挥手旋转，其他动作请用触屏')
     onState('preparing')
     try {
       const detector = await loadDetector(current.download.signal, percent => {
@@ -132,29 +155,27 @@ export function createHandTracker({ video, onFrame, onState, onProgress }) {
       }, glCanvas)
       if (session !== current) return detector?.close()
       current.detector = detector
+      cancelAnimationFrame(current.frame)
     } catch (error) {
       if (session !== current) return
       console.warn('Hand detector initialization failed', error)
-      return fail('手势识别加载失败，请检查网络再试')
+      current.download.abort()
+      onState('motion', '完整手势加载失败，仍可挥手旋转。关闭后再开启可重试')
+      return
     }
 
     const update = smoothFrames(onFrame)
     const interval = navigator.hardwareConcurrency <= 4 ? 80 : 50
     const source = document.createElement('canvas')
     const ctx = source.getContext('2d', { alpha: false })
-    let lastFrame = -Infinity, ready = false, lastVideo = performance.now()
+    let lastFrame = -Infinity, ready = false
     function tick(now) {
       if (session !== current) return
       current.frame = requestAnimationFrame(tick)
       // Some embedded browsers never advance currentTime on a live stream.
       // Pace inference with the animation clock and sample the actual pixels.
-      if (now - lastFrame < interval) return
+      if (now - lastFrame < interval || !hasFrame(now)) return
       lastFrame = now
-      if (video.readyState < 2 || !video.videoWidth || video.paused || current.stream.getVideoTracks()[0].muted) {
-        if (now - lastVideo > 8000) fail('摄像头没有传回画面，请重新开启')
-        return
-      }
-      lastVideo = now
       try {
         // Use a 2D frame for consistent video-to-texture uploads in WebViews.
         const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
