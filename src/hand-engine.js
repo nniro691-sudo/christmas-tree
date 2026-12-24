@@ -3,6 +3,10 @@ import { model, simd, basic } from 'virtual:gesture-assets'
 import simdLoader from '@mediapipe/tasks-vision/vision_wasm_internal.js?url'
 import basicLoader from '@mediapipe/tasks-vision/vision_wasm_nosimd_internal.js?url'
 
+// Retain only the static detector files for this page. A restarted camera
+// gets a new detector and stream without relying on the browser's HTTP cache.
+let loadedFiles
+
 async function download(url, signal, report) {
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController()
@@ -79,7 +83,8 @@ export async function loadDetector(signal, progress, canvas) {
   if (import.meta.env.MODE === 'offline') {
     ;[wasmBinaryPath, modelAssetPath] = await Promise.all([assetURL(engine.urls[0]), assetURL(model.urls[0])])
   } else {
-    const { wasm, data } = await getFiles(engine, signal, progress)
+    if (!loadedFiles) loadedFiles = await getFiles(engine, signal, progress)
+    const { wasm, data } = loadedFiles
     wasmBinaryPath = URL.createObjectURL(wasm)
     modelAssetPath = URL.createObjectURL(data)
   }
