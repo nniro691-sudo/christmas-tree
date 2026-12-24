@@ -3,17 +3,34 @@ import { model, simd, basic } from 'virtual:gesture-assets'
 import simdLoader from '@mediapipe/tasks-vision/vision_wasm_internal.js?url'
 import basicLoader from '@mediapipe/tasks-vision/vision_wasm_nosimd_internal.js?url'
 
-async function download(url, signal) {
+async function download(url, signal, report) {
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController()
     const cancel = () => controller.abort()
-    const timeout = setTimeout(cancel, 45000)
+    let timeout = setTimeout(cancel, 120000)
     signal.addEventListener('abort', cancel)
     try {
       if (signal.aborted) throw new Error('Cancelled')
       const response = await fetch(url, { signal: controller.signal, cache: attempt ? 'reload' : 'force-cache' })
       if (!response.ok) throw new Error('HTTP ' + response.status)
-      return await response.blob()
+      if (!response.body?.getReader) {
+        const blob = await response.blob()
+        report(blob.size)
+        return blob
+      }
+      const reader = response.body.getReader()
+      const chunks = []
+      let size = 0
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) return new Blob(chunks)
+        // Slow links are fine. Only abandon a transfer that stops advancing.
+        clearTimeout(timeout)
+        timeout = setTimeout(cancel, 90000)
+        chunks.push(value)
+        size += value.byteLength
+        report(size)
+      }
     } catch (error) {
       if (signal.aborted || attempt >= 1) throw error
     } finally {
@@ -30,13 +47,20 @@ async function getFiles(engine, signal, progress) {
   for (let i = 0; i < Math.max(engine.urls.length, model.urls.length); i++) {
     for (const file of files) if (file.urls[i]) queue.push({ file, i })
   }
-  let received = 0
+  let received = 0, previous = 0
   async function worker() {
     while (queue.length && !signal.aborted) {
       const { file, i } = queue.shift()
-      file.parts[i] = await download(file.urls[i], signal)
-      received += file.parts[i].size
-      progress(Math.min(99, Math.floor(100 * received / (engine.size + model.size))))
+      let counted = 0
+      file.parts[i] = await download(file.urls[i], signal, size => {
+        // Retrying the same part must not count its bytes twice.
+        if (size <= counted) return
+        received += size - counted
+        counted = size
+        const percent = Math.min(99, Math.floor(100 * received / (engine.size + model.size)))
+        if (percent > previous) progress(percent)
+        previous = percent
+      })
     }
   }
   await Promise.all(Array.from({ length: 4 }, worker))
