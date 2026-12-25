@@ -1,5 +1,6 @@
-import { loadDetector } from './hand-engine.js'
+import { cancelPreload, loadDetector, preloadDetector } from './hand-engine.js'
 import { createWaveReader } from './wave.js'
+import { createQuickReader } from './quick-hand.js'
 
 // Compare 3D distances in units of palm length, independent of camera
 // distance, screen aspect ratio, hand orientation and handedness.
@@ -61,11 +62,25 @@ const cameraErrors = {
   NotReadableError: '摄像头正在使用中，请稍后重试',
 }
 
-export function createHandTracker({ video, onFrame, onState, onProgress, onWave }) {
-  let session
+export function createHandTracker({ video, onFrame, onState, onProgress, onQuickFrame }) {
+  let session, preparedCanvas
+
+  function getDetectorCanvas() {
+    if (!window.WebAssembly || !window.AbortController) return
+    const canvas = document.createElement('canvas')
+    if (canvas.getContext('webgl2') || canvas.getContext('webgl')) return canvas
+  }
+
+  function warmUp() {
+    const network = navigator.connection
+    if (import.meta.env.MODE === 'offline' || session || document.hidden || !navigator.mediaDevices?.getUserMedia ||
+        network?.saveData || /2g/.test(network?.effectiveType)) return
+    preparedCanvas = getDetectorCanvas()
+    if (preparedCanvas) preloadDetector()
+  }
 
   function stop() {
-    if (!session) return
+    if (!session) return cancelPreload()
     release()
     onState('off')
   }
@@ -73,10 +88,10 @@ export function createHandTracker({ video, onFrame, onState, onProgress, onWave 
   function release() {
     const current = session
     session = null
-    window.removeEventListener('pagehide', stop)
     cancelAnimationFrame(current.frame)
     clearTimeout(current.timeout)
-    current.download.abort()
+    current.download?.abort()
+    cancelPreload()
     current.stream?.getTracks().forEach(track => track.stop())
     video.srcObject = null
     current.detector?.close()
@@ -84,9 +99,8 @@ export function createHandTracker({ video, onFrame, onState, onProgress, onWave 
 
   async function start() {
     if (session) return
-    const current = { download: new AbortController() }
+    const current = {}
     session = current
-    window.addEventListener('pagehide', stop)
     onState('loading')
 
     function fail(message) {
@@ -97,9 +111,6 @@ export function createHandTracker({ video, onFrame, onState, onProgress, onWave 
 
     if (!window.isSecureContext) return fail('请使用 HTTPS 或 localhost 打开页面')
     if (!navigator.mediaDevices?.getUserMedia) return fail('此浏览器不支持摄像头')
-    const glCanvas = document.createElement('canvas')
-    const fullTracking = window.WebAssembly && (glCanvas.getContext('webgl2') || glCanvas.getContext('webgl'))
-
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
@@ -125,6 +136,7 @@ export function createHandTracker({ video, onFrame, onState, onProgress, onWave 
     clearTimeout(current.timeout)
     // Give the camera an immediate use even on a cold, slow connection.
     const readWave = createWaveReader()
+    const readHand = createQuickReader()
     let sampled = -Infinity, lastVideo = performance.now()
     function hasFrame(now) {
       if (video.readyState >= 2 && video.videoWidth && !video.paused && !current.stream.getVideoTracks()[0].muted) {
@@ -134,22 +146,27 @@ export function createHandTracker({ video, onFrame, onState, onProgress, onWave 
       if (now - lastVideo > 8000) fail('摄像头没有传回画面，请重新开启')
       return false
     }
-    function watchMotion(now) {
+    function watchQuickGestures(now) {
       if (session !== current || current.detector) return
-      current.frame = requestAnimationFrame(watchMotion)
+      current.frame = requestAnimationFrame(watchQuickGestures)
       if (now - sampled < 75 || !hasFrame(now)) return
       sampled = now
       try {
-        const dx = readWave(video)
-        if (dx) onWave(dx)
+        onQuickFrame(readHand(video, now), readWave(video), now)
       } catch {
         fail('无法读取摄像头画面，请重新开启')
       }
     }
-    current.frame = requestAnimationFrame(watchMotion)
-    if (!fullTracking) return onState('motion', '浏览器仅支持挥手旋转，其他动作请用触屏')
+    current.frame = requestAnimationFrame(watchQuickGestures)
+    const glCanvas = preparedCanvas || getDetectorCanvas()
+    preparedCanvas = null
+    if (!glCanvas) {
+      cancelPreload()
+      return onState('quick')
+    }
     onState('preparing')
     try {
+      current.download = new AbortController()
       const detector = await loadDetector(current.download.signal, percent => {
         if (session === current) onProgress(percent)
       }, glCanvas)
@@ -160,7 +177,7 @@ export function createHandTracker({ video, onFrame, onState, onProgress, onWave 
       if (session !== current) return
       console.warn('Hand detector initialization failed', error)
       current.download.abort()
-      onState('motion', '完整手势加载失败，仍可挥手旋转。关闭后再开启可重试')
+      onState('quick')
       return
     }
 
@@ -193,11 +210,17 @@ export function createHandTracker({ video, onFrame, onState, onProgress, onWave 
         update(result, now)
       } catch (error) {
         console.warn('Hand tracking failed', error)
-        fail('手势识别中断，请重新开启')
+        // Preserve basic gestures if an embedded browser loses WebGL.
+        cancelAnimationFrame(current.frame)
+        const detector = current.detector
+        current.detector = null
+        current.frame = requestAnimationFrame(watchQuickGestures)
+        onState('quick')
+        detector.close()
       }
     }
     current.frame = requestAnimationFrame(tick)
   }
 
-  return { start, stop }
+  return { start, stop, warmUp }
 }

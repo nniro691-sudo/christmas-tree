@@ -33,7 +33,7 @@ const code = output.find(item => item.type === 'chunk' && item.isEntry).code
 const css = source('.css').replace('/art/scene.webp', await dataURL('art/scene.webp', 'image/webp'))
 const html = source('index.html')
   .replace(/connect-src [^"]+/, 'connect-src blob:')
-  .replace(/<link rel="preload".*?>/, '')
+  .replace(/<link rel="preload".*?>/g, '')
   .replace(/<script type="module".*?<\/script>/, '')
   .replace(/<link rel="stylesheet".*?>/, () => '<style>' + css + '</style>')
   .replace('./star.svg', await dataURL('star.svg', 'image/svg+xml'))

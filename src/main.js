@@ -174,12 +174,17 @@ function setPreview(show) {
   if (show) notify('')
   if (!show) skeleton.clearRect(0, 0, 240, 180)
 }
-previewToggle.onclick = () => setPreview(state === 'ready' && preview.hidden)
+previewToggle.onclick = () => setPreview(preview.hidden)
 
-function drawPreview(points) {
+function drawPreview(points, region) {
   if (preview.hidden) return
   skeleton.clearRect(0, 0, 240, 180)
   skeleton.drawImage(video, 0, 0, 240, 180)
+  if (region) {
+    skeleton.strokeStyle = '#ffe3a3'
+    skeleton.lineWidth = 1.5
+    skeleton.strokeRect(region.x * 240, region.y * 180, region.width * 240, region.height * 180)
+  }
   if (!points.length) return
   skeleton.strokeStyle = '#ffe3a3'
   skeleton.fillStyle = '#fff5d7'
@@ -204,7 +209,7 @@ function handStatus(seen) {
   tracked = seen
   previewToggle.classList.toggle('tracked', seen)
   clearTimeout(handHintTimer)
-  if (!seen && state === 'ready') {
+  if (!seen && !['off', 'loading', 'error'].includes(state)) {
     handHintTimer = setTimeout(() => {
       if (preview.hidden) notify('还没看到手，请点眼睛图标检查取景', 5500)
     }, 6500)
@@ -212,6 +217,40 @@ function handStatus(seen) {
 }
 function confirmGesture(text) {
   if (preview.hidden) notify(text, 1400)
+}
+
+let quickPose, quickSince, quietUntil, precisionStatus
+function onQuickFrame(region, dx, now) {
+  if (!tree) return
+  if (tracked !== !!region) handStatus(!!region)
+  const next = region?.gesture
+  if (dx) {
+    quietUntil = now + 400
+    tree.rotate(dx * 9)
+    highlight('spin')
+  }
+  const moving = now < quietUntil
+  if (moving || !next) quickPose = null
+  else if (next !== quickPose) {
+    quickPose = next
+    quickSince = now
+    fired = false
+  } else if (!fired && now - quickSince >= (next === 'open' ? 190 : 65)) {
+    if (next === 'pinch') {
+      perform('firework', (1 - region.pinch.x) * width, region.pinch.y * height)
+      confirmGesture('捏合 · 绽放烟花')
+    } else {
+      const opening = next === 'open'
+      perform(opening ? 'scatter' : 'gather')
+      confirmGesture(opening ? '张掌 · 星光散开' : '握拳 · 圣树重聚')
+    }
+    fired = true
+  }
+  if (!preview.hidden) {
+    drawPreview([], region)
+    const label = moving ? '旋转圣树' : next === 'open' ? '张掌' : next === 'fist' ? '握拳' : next === 'pinch' ? '捏合' : '请张开五指'
+    feedback.textContent = precisionStatus ? label + ' · ' + precisionStatus : label
+  }
 }
 
 function onFrame({ gesture, x, y, landmarks }) {
@@ -308,35 +347,34 @@ if (!hasCameraAPI) {
 }
 
 function onState(next, message) {
+  const switching = (state === 'preparing' || state === 'ready') && (next === 'ready' || next === 'quick')
   state = next
   clearTimeout(waveTimer)
   if (wave) tree?.rotate(0)
-  prev = pose = wave = null
+  prev = pose = wave = quickPose = null
+  quietUntil = 0
+  precisionStatus = ''
   handStatus(false)
-  setPreview(false)
-  previewToggle.hidden = next !== 'ready'
-  const pending = next === 'loading' || next === 'preparing'
-  touchGuide(pending || next === 'error' || next === 'motion')
-  if (next === 'ready' || next === 'error') showDock()
+  if (!switching) setPreview(false)
+  const active = next === 'ready' || next === 'preparing' || next === 'quick'
+  previewToggle.hidden = !active
+  touchGuide(next === 'loading' || next === 'error')
+  if (next === 'quick' || next === 'preparing') labels[3].text.nodeValue = '比个 OK'
+  if ((active && !switching) || next === 'error') showDock()
   feedback.textContent = '请举起一只手'
-  camera.setAttribute('aria-pressed', pending || next === 'ready')
-  camera.querySelector('span').textContent = next === 'ready' || next === 'motion' ? '关闭手势' : pending ? '取消开启' : '开启手势'
+  camera.setAttribute('aria-pressed', active || next === 'loading')
+  camera.querySelector('span').textContent = active ? '关闭手势' : next === 'loading' ? '取消开启' : '开启手势'
   if (next === 'error') notify(message + '。可用触屏手势或底部按钮', 8000)
   else if (next === 'loading') notify('正在开启摄像头，画面仅在本机处理', 0)
-  else if (next === 'preparing') notify('可先挥手旋转 · 正在加载完整手势', 0)
-  else if (next === 'motion') notify(message, 8000)
-  else if (next === 'ready') notify('识别已就绪，请在镜头前张开手掌', 4800)
+  else if (next === 'preparing' || next === 'quick') {
+    if (!switching) notify('请对准镜头张开五指，再握拳或左右挥手', 3500)
+  } else if (next === 'ready' && preview.hidden) notify('精细识别已就绪，捏合指尖放烟花', 2200)
   else notify('')
 }
 const tracker = createHandTracker({
-  video, onFrame, onState,
-  onWave(dx) {
-    if (!tree) return
-    tree.rotate(dx * 9)
-    highlight('spin')
-  },
+  video, onFrame, onState, onQuickFrame,
   onProgress(percent) {
-    notify(percent < 100 ? `可先挥手旋转 · 正在加载完整手势 ${percent}%` : '正在启动手势识别…', 0)
+    precisionStatus = percent < 100 ? '精细识别 ' + percent + '%' : '精细识别启动中'
   },
 })
 camera.onclick = () => {
@@ -344,9 +382,10 @@ camera.onclick = () => {
     notify('当前浏览器无法使用摄像头。双指张合、轻点或单指横滑即可互动。')
     return
   }
-  if (state === 'ready' || state === 'loading' || state === 'preparing' || state === 'motion') tracker.stop()
-  else tracker.start()
+  if (state === 'off' || state === 'error') tracker.start()
+  else tracker.stop()
 }
+window.addEventListener('pagehide', tracker.stop)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) tracker.stop()
 })
@@ -358,6 +397,8 @@ createTree(canvas).then(result => {
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage)
   else window.addEventListener('resize', resize)
   requestAnimationFrame(frame)
+  // Prepare only static assets after the first tree render.
+  requestAnimationFrame(() => { if (state === 'off') tracker.warmUp() })
 }).catch(error => {
   console.error(error)
   notify('圣诞树素材加载失败，请刷新页面重试')

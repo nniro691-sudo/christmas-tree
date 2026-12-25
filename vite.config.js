@@ -20,6 +20,7 @@ export default ({ command, mode }) => ({
     load(id) {
       if (id !== '\0virtual:gesture-assets') return
       const declarations = []
+      const chunkSize = 1536 * 1024
       for (const [name, path] of Object.entries(sources)) {
         const bytes = readFileSync(path)
         const urls = []
@@ -30,13 +31,12 @@ export default ({ command, mode }) => ({
           if (name !== 'model') this.emitFile({ type: 'asset', fileName, source: bytes })
           urls.push(JSON.stringify('/' + fileName))
         } else {
-          const size = 1536 * 1024
-          for (let offset = 0; offset < bytes.length; offset += size) {
-            const ref = this.emitFile({ type: 'asset', name: 'gesture-' + name + '.bin', source: bytes.subarray(offset, offset + size) })
+          for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+            const ref = this.emitFile({ type: 'asset', name: 'gesture-' + name + '.bin', source: bytes.subarray(offset, offset + chunkSize) })
             urls.push('import.meta.ROLLUP_FILE_URL_' + ref)
           }
         }
-        declarations.push('export const ' + name + ' = { size: ' + bytes.length + ', urls: [' + urls.join(',') + '] }')
+        declarations.push('export const ' + name + ' = { size: ' + bytes.length + ', chunkSize: ' + chunkSize + ', urls: [' + urls.join(',') + '] }')
       }
       return declarations.join('\n')
     },
